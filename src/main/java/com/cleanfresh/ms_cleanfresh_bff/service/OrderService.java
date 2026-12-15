@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -101,6 +102,9 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         } catch (HttpClientErrorException.BadRequest e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado inválido");
+        } catch (HttpClientErrorException.Conflict | HttpServerErrorException.ServiceUnavailable e) {
+            // Spec 048: 409 si el salto no está permitido o no quedan cupos; 503 si el catálogo no responde. Va con su motivo.
+            throw ErroresDeServicio.traducir(e, "No se pudo cambiar el estado de la orden");
         }
     }
 }
