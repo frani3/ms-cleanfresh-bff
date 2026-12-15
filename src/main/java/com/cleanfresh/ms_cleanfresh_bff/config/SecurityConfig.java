@@ -37,6 +37,11 @@ public class SecurityConfig {
     @Value("${cognito.required-scope}")
     private String cognitoRequiredScope;
 
+    // Orígenes desde los que el navegador puede llamar al BFF (Spec 049): localhost:3000 para desarrollo y, en AWS, la dirección de
+    // la API Gateway, desde donde se sirve la aplicación. Separados por coma, en CORS_ALLOWED_ORIGINS.
+    @Value("${cors.allowed-origins:http://localhost:3000}")
+    private List<String> corsAllowedOrigins;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -86,7 +91,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:3000"));
+        config.setAllowedOrigins(corsAllowedOrigins.stream().map(String::trim).filter(o -> !o.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
