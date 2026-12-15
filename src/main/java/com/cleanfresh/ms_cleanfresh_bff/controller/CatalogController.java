@@ -22,7 +22,8 @@ import java.util.List;
 
 /**
  * Republica el catalogo de servicios desde ms-cleanfresh-catalog. Todos los roles lo leen; crear, editar y eliminar
- * servicios y fijar sus cupos (stock) es solo del Admin (Specs 048 y 050).
+ * servicios y fijar sus cupos (stock) es solo del Admin (Specs 048 y 050). Las rutas del caso del profesor (/api/catalog/products...)
+ * apuntan a lo mismo (Spec 051).
  */
 @RestController
 @RequestMapping("/api/catalog")
@@ -36,14 +37,14 @@ public class CatalogController {
     }
 
     @Operation(summary = "Lista los servicios del catálogo")
-    @GetMapping
+    @GetMapping({"", "/products"})
     @PreAuthorize("hasAnyRole('Admin', 'Operador', 'Cliente')")
     public List<ServiceResponse> getAll() {
         return catalogService.getAll();
     }
 
     @Operation(summary = "Obtiene un servicio por su id")
-    @GetMapping("/{id}")
+    @GetMapping({"/{id}", "/products/{id}"})
     @PreAuthorize("hasAnyRole('Admin', 'Operador', 'Cliente')")
     public ServiceResponse getById(@PathVariable Long id) {
         return catalogService.getById(id);
@@ -57,21 +58,21 @@ public class CatalogController {
     }
 
     @Operation(summary = "Crea un servicio (solo Admin; 400 datos inválidos, 409 nombre repetido)")
-    @PostMapping
+    @PostMapping({"", "/products"})
     @PreAuthorize("hasRole('Admin')")
     public ResponseEntity<ServiceResponse> crear(@RequestBody ServiceRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(catalogService.crear(request));
     }
 
-    @Operation(summary = "Edita un servicio (solo Admin; 400, 404, 409)")
-    @PutMapping("/{id}")
+    @Operation(summary = "Edita un servicio (solo Admin; 400, 404, 409). Lo que no se manda se conserva: sirve para actualizar solo precio y stock. stock (un número) se aplica a todas las sucursales; cupos fija cada una")
+    @PutMapping({"/{id}", "/products/{id}"})
     @PreAuthorize("hasRole('Admin')")
     public ServiceResponse actualizar(@PathVariable Long id, @RequestBody ServiceRequest request) {
         return catalogService.actualizar(id, request);
     }
 
     @Operation(summary = "Elimina un servicio (solo Admin; 404 si no existe)")
-    @DeleteMapping("/{id}")
+    @DeleteMapping({"/{id}", "/products/{id}"})
     @PreAuthorize("hasRole('Admin')")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         catalogService.eliminar(id);

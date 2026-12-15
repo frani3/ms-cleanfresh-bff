@@ -11,7 +11,11 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class OrderService {
@@ -28,6 +32,69 @@ public class OrderService {
 
     public List<OrderResponse> getAll(JwtAuthenticationToken authentication, String sucursalSolicitada) {
         return filtrarPorSucursalSiCorresponde(orderRepository.findAll(), authentication, sucursalSolicitada);
+    }
+
+    /**
+     * Lista con los filtros del caso (GET /api/orders?status=&from=&to=): estado (con o sin tilde) y rango de fechas de creación,
+     * ambos extremos incluidos (fecha o fecha y hora ISO). Se aplican después del filtro por rol y sucursal. Una fecha inválida es 400.
+     */
+    public List<OrderResponse> getAll(JwtAuthenticationToken authentication, String sucursalSolicitada,
+                                      String status, String from, String to) {
+        List<OrderResponse> ordenes = getAll(authentication, sucursalSolicitada);
+        String estado = normalizarEstado(status);
+        LocalDate desde = parsearFecha(from, "from");
+        LocalDate hasta = parsearFecha(to, "to");
+        if (desde != null && hasta != null && desde.isAfter(hasta)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rango de fechas es inválido: from es posterior a to");
+        }
+        return ordenes.stream()
+                .filter(o -> estado == null || estado.isEmpty() || estado.equals(o.estado()))
+                .filter(o -> desde == null || fechaDe(o) != null && !fechaDe(o).isBefore(desde))
+                .filter(o -> hasta == null || fechaDe(o) != null && !fechaDe(o).isAfter(hasta))
+                .toList();
+    }
+
+    private static LocalDate fechaDe(OrderResponse orden) {
+        try {
+            return orden.fecha() == null ? null : LocalDate.parse(orden.fecha().substring(0, Math.min(10, orden.fecha().length())));
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    private static LocalDate parsearFecha(String valor, String parametro) {
+        if (valor == null || valor.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(valor.trim().substring(0, Math.min(10, valor.trim().length())));
+        } catch (DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fecha inválida en " + parametro + ": " + valor + " (formato AAAA-MM-DD)");
+        }
+    }
+
+    /** "EN_PREPARACIÓN", "en preparacion" y "En-Preparación" son el estado EN_PREPARACION: sin tildes, en mayúsculas y con guion bajo. */
+    static String normalizarEstado(String estado) {
+        if (estado == null) {
+            return null;
+        }
+        String sinTildes = Normalizer.normalize(estado.trim(), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return sinTildes.toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+    }
+
+    /**
+     * Una orden por su N° (ORD-0007) o por su id numérico: el caso usa {@code /api/orders/{id}} sin decir cuál. Devuelve null si no
+     * existe o si el Operador no la puede ver (como {@link #getById(Long, JwtAuthenticationToken)}).
+     */
+    public OrderResponse getByIdentificador(String id, JwtAuthenticationToken authentication) {
+        if (id != null && id.matches("\\d{1,18}")) {
+            return getById(Long.valueOf(id), authentication);
+        }
+        return orderRepository.findAll().stream()
+                .filter(o -> id != null && id.equalsIgnoreCase(o.numeroOrden()))
+                .filter(o -> !acceso.esOperador(authentication) || esDeLaSucursalDelOperador(o, authentication, null))
+                .findFirst()
+                .orElse(null);
     }
 
     public OrderResponse getById(Long id, JwtAuthenticationToken authentication) {
@@ -61,6 +128,21 @@ public class OrderService {
                 .toList();
     }
 
+    private String resolverNumeroOrden(String identificador) {
+        if (identificador != null && identificador.matches("\\d{1,18}")) {
+            try {
+                OrderResponse orden = orderRepository.findById(Long.valueOf(identificador));
+                if (orden != null && orden.numeroOrden() != null) {
+                    return orden.numeroOrden();
+                }
+            } catch (HttpClientErrorException.NotFound e) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        }
+        return identificador;
+    }
+
     private boolean esDeLaSucursalDelOperador(
             OrderResponse orden, JwtAuthenticationToken authentication, String sucursalSolicitada) {
         String sucursal = acceso.resolverSucursal(authentication, sucursalSolicitada);
@@ -86,7 +168,11 @@ public class OrderService {
      * 404 si no existe). Un estado inválido lo rechaza orders (400).
      */
     public OrderResponse cambiarEstado(
-            String numeroOrden, String estado, JwtAuthenticationToken authentication, String sucursalSolicitada) {
+            String identificador, String estadoPedido, JwtAuthenticationToken authentication, String sucursalSolicitada) {
+        // El caso llama a PUT /api/orders/{id}/status con el estado escrito como EN_PREPARACIÓN: se acepta el N° de orden o el id numérico
+        // y el estado con o sin tilde.
+        String numeroOrden = resolverNumeroOrden(identificador);
+        String estado = normalizarEstado(estadoPedido);
         if (acceso.esOperador(authentication) && !acceso.esAdmin(authentication)) {
             OrderResponse orden = orderRepository.findAll().stream()
                     .filter(o -> numeroOrden.equalsIgnoreCase(o.numeroOrden()))

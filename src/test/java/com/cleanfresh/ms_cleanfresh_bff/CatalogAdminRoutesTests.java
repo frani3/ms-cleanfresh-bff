@@ -120,6 +120,8 @@ class CatalogAdminRoutesTests {
 	@Test
 	void elAdminCreaEditaFijaCuposYElimina() throws Exception {
 		given(catalogRepository.create(any())).willReturn(servicio());
+		// editar parte del servicio actual (Spec 051: lo que no se manda se conserva)
+		given(catalogRepository.findById(anyLong())).willReturn(servicio());
 		given(catalogRepository.update(anyLong(), any())).willReturn(servicio());
 		given(catalogRepository.updateStock(anyLong(), any())).willReturn(servicio());
 
